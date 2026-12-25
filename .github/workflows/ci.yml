@@ -1,0 +1,56 @@
+name: ci
+
+# This repository checks itself: the same gates every other repository calls,
+# plus lint and the link check on its own README.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gates:
+    name: gates
+    uses: ./.github/workflows/gates.yml
+    with:
+      codeql-languages: actions
+
+  lint:
+    name: lint
+    uses: ./.github/workflows/shell-lint.yml
+
+  links:
+    name: links
+    uses: ./.github/workflows/readme-links.yml
+    with:
+      paths: README.md
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [gates, lint, links]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed="$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::not green: $(echo "$failed" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "all green"

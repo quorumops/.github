@@ -1,0 +1,63 @@
+name: gates
+
+# Reusable: the three gates every repository inherits, behind one check.
+#
+#   uses: quorumops/.github/.github/workflows/gates.yml@main
+#   with: { codeql-languages: actions }
+#
+# `gates ok` is red when any gate is red. It is green when a gate was skipped
+# on purpose, such as dependency review on a push. A repository that also runs
+# its own jobs should put its own `ci-ok` job on top of this one and require
+# that instead, so a single check covers everything.
+#
+# The caller must grant these permissions too: a called workflow cannot have
+# more than its caller.
+
+on:
+  workflow_call:
+    inputs:
+      codeql-languages:
+        description: Comma-separated CodeQL languages present in the repository. Empty skips CodeQL.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  secret-scan:
+    name: secret scan
+    uses: quorumops/.github/.github/workflows/secret-scan.yml@main
+
+  dependency-review:
+    name: dependency review
+    uses: quorumops/.github/.github/workflows/dependency-review.yml@main
+
+  codeql:
+    name: codeql
+    uses: quorumops/.github/.github/workflows/codeql.yml@main
+    with:
+      languages: ${{ inputs.codeql-languages }}
+
+  gates-ok:
+    name: gates ok
+    if: always()
+    needs: [secret-scan, dependency-review, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every gate passed or was skipped on purpose
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed="$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::not green: $(echo "$failed" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "all gates green"

@@ -1,0 +1,34 @@
+name: Something is broken
+description: A lab, a script or a workflow does not do what it says it does.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security problem, do not use this form. See SECURITY.md.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The lab, script or workflow, and the command you ran.
+      placeholder: make up LAB=02, then make check LAB=02
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output as text, not a screenshot.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, kind version, Kubernetes version, Docker or Podman.

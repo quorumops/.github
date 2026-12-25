@@ -1,0 +1,143 @@
+name: readme links
+
+# Reusable: every link in the given markdown files has to resolve.
+# Remote links are fetched; local ones are checked against the repository.
+#
+#   uses: quorumops/.github/.github/workflows/readme-links.yml@main
+#   with: { paths: README.md }      # space separated
+#
+# Worth running on a schedule as well as on push: a link that worked when it
+# was written rots without anyone touching the file.
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Space-separated markdown files to check.
+        required: false
+        type: string
+        default: README.md
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    name: links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Check every link
+        env:
+          PATHS: ${{ inputs.paths }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/check-links.py <<'PYCHECK'
+          #!/usr/bin/env python3
+          """Check that every link in the given markdown files resolves.
+
+          Remote links are fetched: HEAD first, then GET when a site refuses HEAD.
+          Local links are resolved against the file that holds them. Exit 1 on any
+          broken link, so the job goes red on the thing a visitor would see.
+          """
+          import concurrent.futures
+          import os
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          MD_LINK = re.compile(r"\]\(\s*<?([^)\s>]+)")
+          HTML_ATTR = re.compile(r'(?:href|src)="([^"]+)"')
+          SKIP_PREFIX = ("#", "mailto:", "tel:", "data:", "javascript:")
+          UA = "quorumops-link-check/1 (+https://github.com/quorumops/.github)"
+
+
+          def links_in(path):
+              with open(path, encoding="utf-8") as handle:
+                  text = handle.read()
+              found = MD_LINK.findall(text) + HTML_ATTR.findall(text)
+              return sorted({link for link in found if not link.startswith(SKIP_PREFIX)})
+
+
+          def check_remote(url):
+              """Return None when the URL answers, else a short reason."""
+              last = "no response"
+              for attempt in range(3):
+                  for method in ("HEAD", "GET"):
+                      request = urllib.request.Request(
+                          url, method=method, headers={"User-Agent": UA}
+                      )
+                      try:
+                          with urllib.request.urlopen(request, timeout=30) as response:
+                              if response.status < 400:
+                                  return None
+                              last = "HTTP %s" % response.status
+                      except urllib.error.HTTPError as exc:
+                          last = "HTTP %s" % exc.code
+                          if exc.code not in (403, 405, 429, 500, 502, 503, 504):
+                              return last
+                      except Exception as exc:  # noqa: BLE001 - any transport error is a failure
+                          last = "%s: %s" % (type(exc).__name__, exc)
+                  time.sleep(2 * (attempt + 1))
+              return last
+
+
+          def check_local(link, source):
+              target = urllib.parse.unquote(link.split("#", 1)[0].split("?", 1)[0])
+              if not target:
+                  return None
+              if target.startswith("/"):
+                  full = os.path.join(os.getcwd(), target.lstrip("/"))
+              else:
+                  full = os.path.join(os.path.dirname(source) or ".", target)
+              if os.path.exists(full):
+                  return None
+              return "missing file: %s" % full
+
+
+          def main(argv):
+              files = argv[1:] or ["README.md"]
+              problems = 0
+              for path in files:
+                  if not os.path.exists(path):
+                      print("FAIL %s: file not found" % path)
+                      problems += 1
+                      continue
+                  links = links_in(path)
+                  print("%s: %d link(s)" % (path, len(links)))
+                  remote = []
+                  for link in links:
+                      if link.startswith(("http://", "https://")):
+                          remote.append(link)
+                          continue
+                      reason = check_local(link, path)
+                      print("  %-4s %s" % ("ok" if reason is None else "FAIL", link))
+                      if reason:
+                          print("       %s" % reason)
+                          problems += 1
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                      pending = {pool.submit(check_remote, url): url for url in remote}
+                      for future in concurrent.futures.as_completed(pending):
+                          url = pending[future]
+                          reason = future.result()
+                          print("  %-4s %s" % ("ok" if reason is None else "FAIL", url))
+                          if reason:
+                              print("       %s" % reason)
+                              problems += 1
+              print("%d problem(s)" % problems)
+              return 1 if problems else 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv))
+          PYCHECK
+          read -r -a files <<< "$PATHS"
+          python3 /tmp/check-links.py "${files[@]}"

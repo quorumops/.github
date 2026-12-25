@@ -1,0 +1,46 @@
+name: codeql
+
+# Reusable: CodeQL for the languages a repository actually contains.
+# An empty `languages` skips the job, so a repository with nothing to analyse
+# still gets a green run instead of a pointless scan.
+#
+#   uses: quorumops/.github/.github/workflows/codeql.yml@main
+#   with: { languages: actions }   # or python, javascript-typescript, go, java
+#
+# Free on public repositories. On a private repository code scanning is a
+# GitHub Advanced Security feature and needs a paid plan.
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: Comma-separated CodeQL languages. Empty skips the scan.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  analyze:
+    name: codeql
+    # Skipped on a pull request from a fork: a fork's token cannot upload results.
+    if: inputs.languages != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Initialise CodeQL for ${{ inputs.languages }}
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ inputs.languages }}
+
+      - name: Analyse
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

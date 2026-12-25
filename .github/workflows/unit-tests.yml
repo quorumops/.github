@@ -1,0 +1,55 @@
+name: unit tests
+
+# Reusable: runs a repository's test command on a clean runner.
+#
+#   uses: quorumops/.github/.github/workflows/unit-tests.yml@main
+#   with:
+#     command: make test
+#     python-deps: pyyaml==6.0.2      # optional, only installed when set
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: Test command to run from the repository root.
+        required: false
+        type: string
+        default: make test
+      python-deps:
+        description: Space-separated pip requirements to install first. Empty installs nothing.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install test dependencies
+        if: inputs.python-deps != ''
+        env:
+          DEPS: ${{ inputs.python-deps }}
+        run: |
+          set -euo pipefail
+          python3 --version
+          # shellcheck disable=SC2086
+          python3 -m pip install --quiet --disable-pip-version-check $DEPS \
+            || python3 -m pip install --quiet --break-system-packages $DEPS
+
+      - name: Run the tests
+        env:
+          COMMAND: ${{ inputs.command }}
+        run: |
+          set -euo pipefail
+          python3 --version
+          bash -c "$COMMAND"
