@@ -32,7 +32,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Is there a dependency manifest to review
+        id: manifests
+        run: |
+          set -euo pipefail
+          pattern='(^|/)(package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile|Pipfile\.lock|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock|Gemfile|Gemfile\.lock|pom\.xml|build\.gradle|build\.gradle\.kts|[^/]*\.csproj|packages\.config)$'
+          if git ls-files | grep -qE "$pattern"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No dependency manifest here, so there is nothing for dependency review to compare. Not a pass: nothing was reviewed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Review the dependencies the pull request adds
+        if: steps.manifests.outputs.found == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: ${{ inputs.fail-on-severity }}

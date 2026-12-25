@@ -1,7 +1,9 @@
 # quorumops/.github
 
 The CI every repository in this account calls, and the community files GitHub
-uses when a repository does not have its own.
+uses when a repository does not have its own. Two repositories use it today:
+[k8s-debug-labs](https://github.com/quorumops/k8s-debug-labs) and the
+[profile](https://github.com/quorumops/quorumops).
 
 ## The workflows
 
